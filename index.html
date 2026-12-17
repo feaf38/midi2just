@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MIDI → 纯律波形</title>
+<style>
+:root{
+  --bg:#0b1016; --bg2:#0e151d; --line:#1e2a36; --line2:#26333f;
+  --tx:#dbe6f0; --dim:#8798a9; --dim2:#5f7183;
+  --a1:#38bdf8; --a2:#34d399; --warn:#fbbf24; --bad:#f87171;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--tx);
+  font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  -webkit-text-size-adjust:100%}
+body{min-height:100dvh;display:flex;flex-direction:column}
+a{color:var(--a1);text-decoration:none}
+header{border-bottom:1px solid var(--line);background:rgba(11,16,22,.92);position:sticky;top:0;
+  z-index:20;backdrop-filter:blur(8px)}
+.hwrap{max-width:920px;margin:0 auto;display:flex;align-items:center;gap:10px;padding:11px 16px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--a2);box-shadow:0 0 0 3px rgba(52,211,153,.15);flex:none}
+.brand{font-weight:600;letter-spacing:.2px;white-space:nowrap}
+.brand small{font-weight:400;color:var(--dim2);margin-left:7px;font-size:12px}
+.grow{flex:1}
+.hbtn{background:var(--bg2);border:1px solid var(--line2);color:var(--tx);border-radius:8px;
+  padding:6px 11px;font-size:13px;cursor:pointer;white-space:nowrap}
+.hbtn:hover{border-color:var(--a1);color:#fff}
+main{flex:1;width:100%;max-width:920px;margin:0 auto;padding:18px 16px 40px}
+.card{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:16px 16px 18px;margin-bottom:14px}
+h2{font-size:13px;font-weight:600;color:var(--dim);margin:0 0 12px;letter-spacing:.4px;text-transform:uppercase}
+
+/* 上传区 */
+.drop{border:1.5px dashed var(--line2);border-radius:12px;padding:30px 16px;text-align:center;cursor:pointer;
+  transition:.15s;background:radial-gradient(120% 100% at 50% 0,rgba(56,189,248,.05),transparent 70%)}
+.drop:hover,.drop.over{border-color:var(--a1);background:radial-gradient(120% 100% at 50% 0,rgba(56,189,248,.12),transparent 70%)}
+.drop .ic{font-size:26px;line-height:1;margin-bottom:8px;color:var(--a1)}
+.drop .t1{font-size:15px;margin-bottom:4px}
+.drop .t2{font-size:12.5px;color:var(--dim2)}
+.picked{display:none;align-items:center;gap:10px;margin-top:12px;padding:10px 12px;border:1px solid var(--line2);
+  border-radius:10px;background:#101a24;font-size:13.5px}
+.picked.on{display:flex}
+.picked .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.picked .sz{color:var(--dim2);font-family:var(--mono);font-size:12px;flex:none}
+.picked .x{color:var(--dim2);cursor:pointer;flex:none;padding:0 2px}
+.picked .x:hover{color:var(--bad)}
+
+/* 选项 */
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
+.row{display:flex;align-items:flex-start;gap:10px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:#0c141c}
+.row .lb{flex:1;min-width:0}
+.row .lb b{display:block;font-size:13.5px;font-weight:500}
+.row .lb span{display:block;font-size:11.5px;color:var(--dim2);line-height:1.45;margin-top:2px}
+.ghead{grid-column:1/-1;display:flex;align-items:center;gap:9px;margin:7px 0 -3px;
+  font-size:12px;color:var(--a1);letter-spacing:.2px}
+.ghead::after{content:"";flex:1;height:1px;background:var(--line2);opacity:.6}
+.row.fx{border-color:rgba(56,189,248,.32);background:#0b161f}
+.row.key{border-color:rgba(167,139,250,.34);background:#0e111c}
+.sw{position:relative;width:38px;height:21px;flex:none;margin-top:1px;cursor:pointer}
+.sw input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.sw i{position:absolute;inset:0;background:#22303c;border-radius:11px;transition:.16s}
+.sw i:after{content:"";position:absolute;width:15px;height:15px;border-radius:50%;background:#8ea3b5;top:3px;left:3px;transition:.16s}
+.sw input:checked + i{background:rgba(52,211,153,.35)}
+.sw input:checked + i:after{left:20px;background:var(--a2)}
+.sel{appearance:none;background:#0c141c;border:1px solid var(--line2);color:var(--tx);border-radius:8px;
+  padding:5px 8px;font-size:13px;font-family:inherit;flex:none;min-width:96px}
+.sel:focus{outline:none;border-color:var(--a1)}
+.num{background:#0c141c;border:1px solid var(--line2);color:var(--tx);border-radius:8px;
+  padding:5px 8px;font-size:13px;font-family:var(--mono);width:88px;flex:none;text-align:center}
+.num:focus{outline:none;border-color:var(--a1)}
+
+/* 按钮 + 进度 */
+.actions{display:flex;gap:10px;align-items:center;margin-top:16px;flex-wrap:wrap}
+.go{flex:1;min-width:150px;background:linear-gradient(180deg,#38bdf8,#0ea5e9);border:0;color:#04202e;
+  font-weight:700;font-size:15px;padding:12px 18px;border-radius:11px;cursor:pointer;transition:.15s}
+.go:hover{filter:brightness(1.08)}
+.go:disabled{opacity:.45;cursor:not-allowed;filter:none}
+.hint{font-size:12px;color:var(--dim2);flex:1;min-width:140px}
+.bar{height:6px;background:#16222e;border-radius:4px;overflow:hidden;margin-top:14px;display:none}
+.bar.on{display:block}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--a1),var(--a2));transition:width .3s}
+.stat{font-size:12.5px;color:var(--dim);margin-top:8px;display:none;font-family:var(--mono)}
+.stat.on{display:block}
+.stat.bad{color:var(--bad)}
+
+/* 结果 */
+#res{display:none}
+#res.on{display:block}
+audio{width:100%;margin:4px 0 12px;filter:invert(.92) hue-rotate(180deg)}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:12px}
+.kv div{background:#0c141c;border:1px solid var(--line);border-radius:9px;padding:8px 10px}
+.kv b{display:block;font-size:11.5px;color:var(--dim2);font-weight:400}
+.kv span{font-size:14px;font-family:var(--mono)}
+.dl{display:inline-flex;align-items:center;gap:7px;background:rgba(52,211,153,.12);border:1px solid rgba(52,211,153,.55);
+  color:#6ee7b7;border-radius:9px;padding:9px 15px;font-size:13.5px;font-weight:600}
+.dl:hover{background:rgba(52,211,153,.22)}
+.note{font-size:12.5px;color:var(--dim2);margin-top:10px;line-height:1.6}
+.logbox{margin-top:10px;font-family:var(--mono);font-size:12px;color:var(--dim2);
+  background:#0a1118;border:1px solid var(--line);border-radius:9px;padding:9px 11px;display:none;white-space:pre-wrap;max-height:150px;overflow:auto}
+.logbox.on{display:block}
+
+/* 历史列表 */
+.hist{display:flex;flex-direction:column;gap:8px}
+.hrow{display:flex;align-items:center;gap:10px;padding:9px 11px;border:1px solid var(--line);
+  border-radius:10px;background:#0c141c;transition:.14s}
+.hrow:hover{border-color:var(--line2)}
+.hrow.on{border-color:rgba(52,211,153,.55);background:rgba(52,211,153,.07)}
+.hplay{width:30px;height:30px;flex:none;border-radius:50%;border:1px solid var(--line2);background:#101a24;
+  color:var(--tx);font-size:11px;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
+.hrow.on .hplay{border-color:var(--a2);color:var(--a2);background:rgba(52,211,153,.12)}
+.hinfo{flex:1;min-width:0}
+.hinfo b{display:block;font-size:13.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hinfo span{display:block;font-size:11.5px;color:var(--dim2);font-family:var(--mono);margin-top:1px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hinfo span em{font-style:normal}
+.hs{white-space:nowrap}
+.hsep{margin:0 4px;opacity:.5}
+.hpg{display:block;height:2px;background:#16222e;border-radius:2px;margin-top:6px;overflow:hidden}
+.hpg s{display:block;height:100%;width:0;background:var(--a2);text-decoration:none}
+.hico{flex:none;color:var(--dim);font-size:14px;padding:4px 6px;border-radius:6px;cursor:pointer;
+  border:0;background:transparent;font-family:inherit;line-height:1.2}
+.hico:hover{color:var(--a1);background:#101a24}
+.hdel:hover{color:var(--bad)!important}
+.hempty{font-size:12.5px;color:var(--dim2);padding:12px 2px}
+.hcount{font-size:11.5px;color:var(--dim2);float:right;font-weight:400;text-transform:none;letter-spacing:0}
+@media (max-width:680px){
+  .hinfo span{font-size:11px}
+  .hrow{padding:8px 9px}
+}
+footer{text-align:center;font-size:12px;color:var(--dim2);padding:0 16px 22px}
+@media (max-width:680px){
+  #scaleRow{flex-wrap:wrap}
+  #scaleRow .lb{flex:1 1 100%}
+  .grid{grid-template-columns:1fr}
+  main{padding:14px 12px 32px}
+  .card{padding:14px 13px 16px;border-radius:12px}
+  .brand small{display:none}
+  .num{width:78px}
+}
+</style>
+</head>
+<body>
+<header><div class="hwrap">
+  <i class="dot"></i>
+  <div class="brand">MIDI → 纯律波形<small>纯律 / 平均律 · 负和声</small></div>
+  <div class="grow"></div>
+  <a class="hbtn" href="/wave/" style="margin-right:8px">波形编辑器</a>
+  <a class="hbtn" id="back" href="/panel/">返回面板</a>
+</div></header>
+
+<main>
+  <div class="card" id="gate" style="display:none;border-color:rgba(251,191,36,.5)">
+    <h2 style="color:var(--warn)">需要口令</h2>
+    <div style="font-size:13px;color:var(--dim);margin-bottom:10px">这个地址没带口令，粘贴面板口令后才能转换。</div>
+    <div style="display:flex;gap:8px">
+      <input class="num" id="tokin" placeholder="口令" style="flex:1;width:auto;text-align:left;font-family:var(--mono)">
+      <button class="hbtn" id="tokgo">确定</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>第一步 · 选 MIDI</h2>
+    <div class="drop" id="drop">
+      <div class="ic">♪</div>
+      <div class="t1">点这里选文件，或者把 .mid 拖进来</div>
+      <div class="t2">支持 .mid / .midi，最大 8MB、时长 10 分钟</div>
+    </div>
+    <input type="file" id="file" accept=".mid,.midi,audio/midi,audio/x-midi" hidden>
+    <div class="picked" id="picked">
+      <span class="nm" id="pname"></span>
+      <span class="sz" id="psize"></span>
+      <span class="x" id="pclear">✕</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>第二步 · 音色与处理</h2>
+    <div class="grid">
+      <div class="row">
+        <div class="lb"><b>波形</b><span>正弦最干净、和弦最准；方波锯齿更有电子味；自动分配按各轨音色挑最合适的</span></div>
+        <select class="sel" id="wave">
+          <option value="sine">正弦波</option>
+          <option value="square">方波</option>
+          <option value="triangle">三角波</option>
+          <option value="sawtooth">锯齿波</option>
+          <option value="auto">自动分配（按音色逐轨挑）</option>
+        </select>
+      </div>
+      <div class="row">
+        <div class="lb"><b>采样率</b><span>44100 够用，48000 配视频</span></div>
+        <select class="sel" id="sr">
+          <option value="44100">44100</option>
+          <option value="48000">48000</option>
+          <option value="96000">96000</option>
+        </select>
+      </div>
+      <div class="row">
+        <div class="lb"><b>A4 基准</b><span>标准 440，交响常用 442</span></div>
+        <input class="num" id="a4" type="number" min="220" max="880" step="0.1" value="440" inputmode="decimal">
+      </div>
+      <div class="row">
+        <div class="lb"><b>立体声</b><span>按 CC10 声像分左右，关掉是单声道</span></div>
+        <label class="sw"><input type="checkbox" id="stereo" checked><i></i></label>
+      </div>
+      <div class="row">
+        <div class="lb"><b>和弦感知纯律</b><span>三和弦内音用 4:5:6 这类整数比，和弦最协和</span></div>
+        <label class="sw"><input type="checkbox" id="chord" checked><i></i></label>
+      </div>
+      <div class="row">
+        <div class="lb"><b>Legato 连奏</b><span>前后紧邻的音去掉起音，避免每个音都“剁”一下</span></div>
+        <label class="sw"><input type="checkbox" id="legato" checked><i></i></label>
+      </div>
+      <div class="row">
+        <div class="lb"><b>相位连续</b><span>同音高反复时不重置相位，减少爆音</span></div>
+        <label class="sw"><input type="checkbox" id="phase" checked><i></i></label>
+      </div>
+      <div class="row">
+        <div class="lb"><b>CC7 轨道音量</b><span>读 MIDI 里的音量控制器，按轨道比例混音</span></div>
+        <label class="sw"><input type="checkbox" id="vol" checked><i></i></label>
+      </div>
+      <div class="row">
+        <div class="lb"><b>LUFS 响度归一化</b><span>统一到 -14 LUFS，导出就能直接用</span></div>
+        <label class="sw"><input type="checkbox" id="lufs" checked><i></i></label>
+      </div>
+      <div class="row">
+        <div class="lb"><b>带限波形</b><span>限制谐波数防混叠，音色偏闷但更干净</span></div>
+        <label class="sw"><input type="checkbox" id="bl"><i></i></label>
+      </div>
+      <div class="row">
+        <div class="lb"><b>分段调式识别</b><span>中途转调的曲子按窗口重判，普通曲子不用开</span></div>
+        <label class="sw"><input type="checkbox" id="seg"><i></i></label>
+      </div>
+      <div class="row">
+        <div class="lb"><b>导出 FLAC</b><span>体积约 WAV 一半，无损</span></div>
+        <label class="sw"><input type="checkbox" id="flac"><i></i></label>
+      </div>
+      <div class="ghead">律制与和声</div>
+      <div class="row key">
+        <div class="lb"><b>律制</b><span>纯律：和弦用整数比，最协和；平均律：钢琴标准，转调不跑音</span></div>
+        <select class="sel" id="tem">
+          <option value="just">纯律</option>
+          <option value="tet">十二平均律</option>
+        </select>
+      </div>
+      <div class="row key">
+        <div class="lb"><b>负和声</b><span>沿主音–属音中线镜像音高，大调听成小调、走向倒过来</span></div>
+        <label class="sw"><input type="checkbox" id="neg"><i></i></label>
+      </div>
+      <div class="row key">
+        <div class="lb"><b>倒放（逆行）</b><span>整条时间轴倒过来：旋律、和弦反向演奏，律制/调式照常生效</span></div>
+        <label class="sw"><input type="checkbox" id="reverse"><i></i></label>
+      </div>
+      <div class="row key" id="scaleRow">
+        <div class="lb"><b>音阶调式</b><span>五声兼顾偏音解决、强拍/乐句与和弦声部；其他调式按旋律走向就近移动</span></div>
+        <select class="sel" id="scale" style="min-width:96px" title="选一个目标音阶，音阶外的音会被挪进来">
+          <option value="off">关 · 不改音</option>
+          <option value="pent">中国五声</option>
+          <option value="major">自然大调</option>
+          <option value="minor">自然小调</option>
+          <option value="dorian">多利亚</option>
+          <option value="phrygian">弗里几亚</option>
+          <option value="lydian">利底亚</option>
+          <option value="mixolydian">混合利底亚</option>
+          <option value="locrian">洛克里亚</option>
+          <option value="harm_minor">和声小调</option>
+          <option value="mel_minor">旋律小调</option>
+          <option value="in_scale">日本都节</option>
+          <option value="hijaz">阿拉伯 Hijaz</option>
+          <option value="blues">布鲁斯</option>
+          <option value="whole">全音阶</option>
+        </select>
+        <select class="sel" id="sroot" style="min-width:74px" title="宫音/主音：默认自动，也可以手动指定">
+          <option value="-1">主音·自动</option>
+          <option value="0">C</option><option value="1">C#</option>
+          <option value="2">D</option><option value="3">D#</option>
+          <option value="4">E</option><option value="5">F</option>
+          <option value="6">F#</option><option value="7">G</option>
+          <option value="8">G#</option><option value="9">A</option>
+          <option value="10">A#</option><option value="11">B</option>
+        </select>
+      </div>
+      <div class="ghead">听感处理 · 默认全开，随时可关</div>
+      <div class="row fx">
+        <div class="lb"><b>乐器响度衰减</b><span>按 GM 16 个音色族还原衰减：钢琴/吉他/打击自然衰减，弦乐/管乐/风琴保持后释放，力度越大余振越长</span></div>
+        <label class="sw"><input type="checkbox" id="decay" checked><i></i></label>
+      </div>
+      <div class="row fx">
+        <div class="lb"><b>力度→音色</b><span>重音更亮、弱奏更柔，按力度收放高次谐波</span></div>
+        <label class="sw"><input type="checkbox" id="vt" checked><i></i></label>
+      </div>
+      <div class="row fx">
+        <div class="lb"><b>高频柔化</b><span>11.5kHz 二阶滚降，锯齿方波不再扎耳</span></div>
+        <label class="sw"><input type="checkbox" id="soft" checked><i></i></label>
+      </div>
+      <div class="row fx">
+        <div class="lb"><b>房间混响</b><span>1 秒小房间，湿声 12%，保留干声主体</span></div>
+        <label class="sw"><input type="checkbox" id="rev" checked><i></i></label>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button class="go" id="go">开始转换</button>
+      <div class="hint" id="hint">先选一个 MIDI 文件</div>
+    </div>
+    <div class="bar" id="bar"><i></i></div>
+    <div class="stat" id="stat"></div>
+    <div class="logbox" id="logbox"></div>
+  </div>
+
+  <div class="card" id="histCard">
+    <h2>最近转换的 <span class="hcount" id="histCount"></span></h2>
+    <div class="hist" id="hist"><div class="hempty">还没有成品</div></div>
+    <div class="note">点 ▶ 直接听，⬇ 下载，✕ 删掉。服务器只留 24 小时。</div>
+  </div>
+
+  <div class="card" id="res">
+    <h2>转换结果</h2>
+    <audio id="player" controls preload="metadata"></audio>
+    <div class="kv" id="kv"></div>
+    <a class="dl" id="dl" download>下载音频</a>
+    <div class="note">服务器只保留 24 小时的成品，需要就现在下下来。</div>
+  </div>
+</main>
+
+<footer>纯律 = 频率用整数比；平均律每半音 ×2^(1/12)，大三度会差 14 音分左右，这里按调式与和弦还原成真纯律。<br><span style="opacity:.65">页面版本 2026-12-17e</span></footer>
+
+<script>
+(function(){
+  "use strict";
+  // 口令：支持 ?token= 和 #token=
+  var q = new URLSearchParams(location.search);
+  var h = new URLSearchParams(location.hash.replace(/^#/, ""));
+  var TOKEN = q.get("token") || h.get("token") || sessionStorage.getItem("midi_token") || "";
+  if (TOKEN) sessionStorage.setItem("midi_token", TOKEN);
+
+  var BASE = location.pathname.replace(/\/[^\/]*$/, "");   // /midi
+  var $ = function(id){ return document.getElementById(id); };
+  var file = null;
+
+  if (TOKEN) $("back").href = "/panel/#token=" + encodeURIComponent(TOKEN);
+
+
+  if (!TOKEN) {
+    $("gate").style.display = "block";
+    $("tokgo").addEventListener("click", function(){
+      var v = $("tokin").value.trim();
+      if (!v) return;
+      TOKEN = v; sessionStorage.setItem("midi_token", v);
+      $("gate").style.display = "none";
+      $("hint").textContent = file ? "点「开始转换」" : "先选一个 MIDI 文件";
+    });
+    $("tokin").addEventListener("keydown", function(e){ if (e.key === "Enter") $("tokgo").click(); });
+  }
+
+  function fmtSize(n){
+    if (n < 1024) return n + " B";
+    if (n < 1048576) return (n/1024).toFixed(0) + " KB";
+    return (n/1048576).toFixed(1) + " MB";
+  }
+  function human(t){
+    var m = Math.floor(t/60), s = (t%60);
+    return m + ":" + (s<10?"0":"") + s.toFixed(1);
+  }
+
+  function pick(f){
+    if (!f) return;
+    if (!/\.(mid|midi)$/i.test(f.name)) { alert("只认 .mid / .midi，这个不是 MIDI 文件"); return; }
+    if (f.size > 8*1024*1024) { alert("文件超过 8MB，先精简轨道再传"); return; }
+    file = f;
+    $("pname").textContent = f.name;
+    $("psize").textContent = fmtSize(f.size);
+    $("picked").classList.add("on");
+    $("drop").querySelector(".t1").textContent = "已选好，可重新点这里换文件";
+    $("hint").textContent = "点「开始转换」";
+  }
+
+  $("drop").addEventListener("click", function(){ $("file").click(); });
+  $("file").addEventListener("change", function(e){ pick(e.target.files[0]); });
+  $("pclear").addEventListener("click", function(e){
+    e.stopPropagation(); file = null; $("file").value = "";
+    $("picked").classList.remove("on");
+    $("drop").querySelector(".t1").textContent = "点这里选文件，或者把 .mid 拖进来";
+    $("hint").textContent = "先选一个 MIDI 文件";
+  });
+  ["dragenter","dragover"].forEach(function(ev){
+    $("drop").addEventListener(ev, function(e){ e.preventDefault(); $("drop").classList.add("over"); });
+  });
+  ["dragleave","drop"].forEach(function(ev){
+    $("drop").addEventListener(ev, function(e){ e.preventDefault(); $("drop").classList.remove("over"); });
+  });
+  $("drop").addEventListener("drop", function(e){
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) pick(e.dataTransfer.files[0]);
+  });
+
+  // 律制/负和声会顶掉别的开关：平均律下纯律修正没意义，负和声下分段调式会乱
+  function syncOpts(){
+    var tet = $("tem").value === "tet";
+    var neg = $("neg").checked;
+    [["chord", tet, "已是平均律，纯律修正不起作用"],
+     ["seg", neg, "负和声按整曲单轴镜像，分段识别已停用"],
+     ["scale", neg, "负和声按整曲单轴镜像，和调式化互斥"]].forEach(function(t){
+      var el = $(t[0]), row = el.closest(".row");
+      el.disabled = t[1];
+      if (t[0] === "scale") $("sroot").disabled = t[1] || el.value === "off";
+      row.style.opacity = t[1] ? ".45" : "1";
+      row.title = t[1] ? t[2] : "";
+    });
+    if (!$("go").disabled) {
+      $("hint").textContent = tet
+        ? (neg ? "十二平均律 + 负和声：钢琴音高，但旋律镜像" : "十二平均律：钢琴标准音高")
+        : (neg ? "负和声：大调听成小调，走向倒过来" : "纯律：和弦用 4:5:6 这类整数比");
+    }
+  }
+  $("tem").addEventListener("change", syncOpts);
+  $("neg").addEventListener("change", syncOpts);
+  $("scale").addEventListener("change", function(){
+    syncOpts();
+    $("sroot").style.opacity = $("scale").value === "off" ? ".5" : "1";
+    if (!$("go").disabled) {
+      var nm = $("scale").selectedOptions[0].textContent;
+      $("hint").textContent = $("scale").value === "off"
+        ? "纯律：和弦用 4:5:6 这类整数比"
+        : ("调式化：" + nm + "，音阶外的音按旋律走向挪进来");
+    }
+  });
+  $("sroot").style.opacity = ".5";
+  syncOpts();
+
+  function opts(){
+    var p = new URLSearchParams();
+    p.set("token", TOKEN);
+    p.set("wave", $("wave").value);
+    p.set("sr", $("sr").value);
+    p.set("a4", $("a4").value || "440");
+    p.set("stereo", $("stereo").checked ? "1" : "0");
+    p.set("chord", $("chord").checked ? "1" : "0");
+    p.set("legato", $("legato").checked ? "1" : "0");
+    p.set("phase", $("phase").checked ? "1" : "0");
+    p.set("vol", $("vol").checked ? "1" : "0");
+    p.set("lufs", $("lufs").checked ? "1" : "0");
+    p.set("bl", $("bl").checked ? "1" : "0");
+    p.set("seg", $("seg").checked ? "1" : "0");
+    p.set("win", "8");
+    p.set("flac", $("flac").checked ? "1" : "0");
+    p.set("decay", $("decay").checked ? "1" : "0");
+    p.set("vel", $("vt").checked ? "1" : "0");
+    p.set("soft", $("soft").checked ? "1" : "0");
+    p.set("rev", $("rev").checked ? "1" : "0");
+    p.set("tem", $("tem").value);
+    p.set("neg", $("neg").checked ? "1" : "0");
+    p.set("scale", $("scale").value);
+    p.set("root", $("sroot").value);
+    p.set("rvs", $("reverse").checked ? "1" : "0");
+    return p;
+  }
+
+  var pollTimer = null;
+
+  function setStat(t, bad){
+    var s = $("stat");
+    s.textContent = t; s.classList.add("on");
+    s.classList.toggle("bad", !!bad);
+  }
+
+  function poll(id){
+    fetch(BASE + "/api/job?id=" + id + "&token=" + encodeURIComponent(TOKEN), {cache:"no-store"})
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if (!d.ok) throw new Error(d.error || "任务丢失");
+        var j = d.job;
+        $("bar").firstElementChild.style.width = (j.pct || 0) + "%";
+        setStat((j.pct || 0) + "% · " + (j.msg || ""));
+        if (j.log && j.log.length){
+          $("logbox").classList.add("on");
+          $("logbox").textContent = j.log.join("\n");
+        }
+        if (j.state === "done") { finish(j); return; }
+        if (j.state === "error") { fail(j.error); return; }
+        pollTimer = setTimeout(function(){ poll(id); }, 700);
+      })
+      .catch(function(e){ fail(e.message); });
+  }
+
+  function finish(j){
+    clearTimeout(pollTimer);
+    $("go").disabled = false; $("go").textContent = "再转一遍";
+    $("hint").textContent = "还可以改参数再来一次";
+    setStat("完成 · 用时 " + j.stats.elapsed + " 秒");
+    var url = BASE + "/" + j.url + "?token=" + encodeURIComponent(TOKEN);
+    $("player").src = url;
+    $("dl").href = url;
+    $("dl").setAttribute("download", j.url.split("/").pop());
+    var s = j.stats;
+    var kv = [
+      ["调式", s.key],
+      ["律制", s.temperament || "纯律"],
+      ["音符数", s.notes],
+      ["时长", human(s.duration)],
+      ["波形", s.wave],
+      ["采样率", s.sr + " Hz"],
+      ["和弦拍点", s.chords],
+      ["音轨", s.tracks],
+      ["文件大小", fmtSize(s.size)]
+    ];
+    if (s.negative) kv.push(["负和声轴", s.negative]);
+    if (s.reverse) kv.push(["倒放", s.reverse]);
+    if (s.scale) kv.push(["音阶调式", s.scale]);
+    if (s.fx && s.fx.length) kv.push(["听感", s.fx.join(" · ")]);
+    $("kv").innerHTML = kv.map(function(p){
+      return "<div><b>" + p[0] + "</b><span>" + p[1] + "</span></div>";
+    }).join("");
+    $("res").classList.add("on");
+    $("res").scrollIntoView({behavior:"smooth", block:"nearest"});
+    loadHist();
+  }
+
+  function fail(msg){
+    clearTimeout(pollTimer);
+    $("go").disabled = false; $("go").textContent = "重新转换";
+    $("bar").classList.remove("on");
+    setStat("失败：" + msg, true);
+    $("hint").textContent = "改改参数或者换个文件再试";
+  }
+
+  // ---------------- 历史成品 ----------------
+  var audio = new Audio(), curFile = null, curRow = null;
+
+  function fmtTime(ts){
+    var d = new Date(ts * 1000), p = function(n){ return (n<10?"0":"") + n; };
+    return (d.getMonth()+1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+  }
+  function fmtDur(t){
+    if (t == null) return "--:--";
+    var m = Math.floor(t/60), s = t - m*60;
+    return m + ":" + (s<10?"0":"") + s.toFixed(1);
+  }
+  function stopPlay(){
+    audio.pause();
+    if (curRow){ curRow.classList.remove("on"); curRow.querySelector(".hplay").textContent = "▶";
+      var pg = curRow.querySelector(".hpg s"); if (pg) pg.style.width = "0";
+      var sp = curRow.querySelector(".hinfo span");
+      if (sp && sp._restore) sp._restore(); }
+    curFile = null; curRow = null;
+  }
+  function playRow(row, item){
+    if (curFile === item.file){ stopPlay(); return; }
+    stopPlay();
+    audio.src = BASE + "/out/" + encodeURIComponent(item.file) + "?token=" + encodeURIComponent(TOKEN);
+    try { audio.currentTime = 0; } catch (e) {}
+    curFile = item.file; curRow = row;
+    row.classList.add("on");
+    row.querySelector(".hplay").textContent = "❚❚";
+    var p = audio.play();
+    if (p && p.catch) p.catch(function(){ playFail(row); });
+  }
+  audio.addEventListener("timeupdate", function(){
+    if (!curRow || !audio.duration) return;
+    var pg = curRow.querySelector(".hpg s");
+    if (pg) pg.style.width = Math.min(100, audio.currentTime/audio.duration*100) + "%";
+    var sp = curRow.querySelector(".hinfo span");
+    if (sp && sp.dataset.base) sp.textContent = fmtDur(audio.currentTime) + " / " + sp.dataset.base;
+  });
+  audio.addEventListener("ended", stopPlay);
+  audio.addEventListener("error", function(){ if (curRow) playFail(curRow); });
+
+  // 播放失败（文件被清掉、断网、浏览器拦自动播放）不能让行卡在“播放中”
+  function playFail(row){
+    if (!row) return;
+    if (row === curRow) stopPlay();
+    row.classList.remove("on");
+    row.querySelector(".hplay").textContent = "▶";
+    var sp = row.querySelector(".hinfo span");
+    if (!sp) return;
+    var old = sp.textContent;
+    sp.textContent = "播放失败，文件可能已被清理";
+    setTimeout(function(){ if (sp._restore) sp._restore(); else sp.textContent = old; }, 2600);
+  }
+  audio.addEventListener("pause", function(){
+    if (curRow) curRow.querySelector(".hplay").textContent = "▶";
+  });
+
+  function renderHist(items){
+    var box = $("hist");
+    $("histCount").textContent = items.length ? items.length + " 个" : "";
+    if (!items.length){
+      box.innerHTML = '<div class="hempty">还没有成品，转一首试试</div>';
+      return;
+    }
+    box.innerHTML = "";
+    items.forEach(function(it){
+      var row = document.createElement("div");
+      row.className = "hrow";
+      var title = it.orig + (it.wave ? " · " + ({"sine":"正弦波","square":"方波","triangle":"三角波","sawtooth":"锯齿波","auto":"自动分配"}[it.wave] || it.wave) : "")
+                + (it.stats && it.stats.key ? " · " + it.stats.key : "");
+      row.innerHTML =
+        '<button class="hplay" title="播放/暂停">▶</button>' +
+        '<div class="hinfo"><b></b><span></span><i class="hpg"><s></s></i></div>' +
+        '<a class="hico" title="下载">⬇</a>' +
+        '<button class="hico hdel" title="删除">✕</button>';
+      row.querySelector("b").textContent = title;
+      var meta = row.querySelector("span");
+      var segs = [fmtDur(it.dur), fmtSize(it.size)];
+      if (it.stats && it.stats.temperament === "平均律") segs.push("平均律");
+      if (it.stats && it.stats.reverse) segs.push("倒放");
+      if (window.innerWidth >= 560) segs.push(fmtTime(it.ts));
+      if (it.stats && it.stats.notes) segs.push(it.stats.notes + " 音符");
+      meta.innerHTML = segs.map(function(t, i){
+        return '<em class="hs' + "" + '">' +
+               t.replace(/&/g,"&amp;").replace(/</g,"&lt;") + '</em>';
+      }).join('<em class="hsep">·</em>');
+      meta.dataset.base = fmtDur(it.dur);
+      meta.dataset.full = segs.join(" · ");
+      meta._restore = function(){
+        meta.innerHTML = segs.map(function(t, i){
+          return '<em class="hs' + "" + '">' +
+                 t.replace(/&/g,"&amp;").replace(/</g,"&lt;") + '</em>';
+        }).join('<em class="hsep">·</em>');
+      };
+      var dl = row.querySelector("a");
+      dl.href = BASE + "/out/" + encodeURIComponent(it.file) + "?token=" + encodeURIComponent(TOKEN);
+      dl.setAttribute("download", it.file);
+
+      row.querySelector(".hplay").addEventListener("click", function(e){
+        e.stopPropagation(); playRow(row, it);
+      });
+      row.querySelector("b").addEventListener("click", function(){ playRow(row, it); });
+      row.addEventListener("click", function(e){
+        if (e.target.closest("a") || e.target.closest("button")) return;
+        playRow(row, it);
+      });
+      row.querySelector(".hdel").addEventListener("click", function(e){
+        e.stopPropagation();
+        if (!confirm("删掉这个成品？")) return;
+        if (curFile === it.file) stopPlay();
+        fetch(BASE + "/api/delete?token=" + encodeURIComponent(TOKEN) + "&name=" + encodeURIComponent(it.file),
+              {method:"POST"})
+          .then(function(r){ return r.json(); })
+          .then(function(d){ if (!d.ok) alert(d.error || "删除失败"); loadHist(); });
+      });
+      box.appendChild(row);
+    });
+  }
+
+  function loadHist(){
+    if (!TOKEN) return;
+    fetch(BASE + "/api/history?token=" + encodeURIComponent(TOKEN), {cache:"no-store"})
+      .then(function(r){ return r.json(); })
+      .then(function(d){ if (d.ok) renderHist(d.items); })
+      .catch(function(){});
+  }
+
+  $("go").addEventListener("click", function(){
+    if (!file) { $("hint").textContent = "先选一个 MIDI 文件"; $("drop").scrollIntoView({block:"center"}); return; }
+    if (!TOKEN) { $("hint").textContent = "地址里缺口令，用带 token 的链接打开"; return; }
+    $("go").disabled = true; $("go").textContent = "转换中…";
+    $("res").classList.remove("on");
+    $("logbox").classList.remove("on"); $("logbox").textContent = "";
+    $("bar").classList.add("on");
+    $("bar").firstElementChild.style.width = "3%";
+    setStat("上传中…");
+
+    fetch(BASE + "/api/convert?" + opts().toString(), {
+      method: "POST",
+      headers: {"Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name)},
+      body: file
+    }).then(function(r){ return r.json().then(function(d){ return {code:r.status, d:d}; }); })
+      .then(function(res){
+        if (!res.d.ok) throw new Error(res.d.error || ("HTTP " + res.code));
+        poll(res.d.id);
+      })
+      .catch(function(e){ fail(e.message); });
+  });
+
+  loadHist();
+})();
+</script>
+</body>
+</html>
